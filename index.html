@@ -74,6 +74,13 @@
     border: 0; border-top: 1px solid var(--line); border-radius: 0;
     background: #1b1e22; font-size: .75rem; padding: 5px 0; color: var(--dim); width: 100%;
   }
+  body.shift .track .solo::before { content: "+ "; color: var(--solo); font-weight: 700; }
+  body.shift .track.soloed .solo::before { color: #1a1405; }
+  .tip {
+    margin: 0 0 14px; padding: 9px 14px; border-radius: var(--radius);
+    background: #2a2412; border: 1px solid #5c4a17; color: #e9d9a8; font-size: .88rem;
+  }
+  .tip b { color: var(--solo); }
   .track.muted { border-color: #7a2f2b; background: #2a1918; }
   .track.muted .state { color: var(--mute); }
   .track.muted .num { color: #c9a19e; }
@@ -81,6 +88,21 @@
   .track.soloed .solo { background: var(--solo); color: #1a1405; font-weight: 700; }
   .track.byso .state { color: var(--mute); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .info {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--dim);
+    color: var(--dim); font: italic 600 11px/1 Georgia, serif; cursor: help; outline: none;
+  }
+  .info:hover, .info:focus { color: var(--text); border-color: var(--text); }
+  .info::after {
+    content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%);
+    width: 300px; max-width: 80vw; padding: 9px 11px; border-radius: 6px;
+    background: #0f1114; border: 1px solid var(--line); color: var(--text);
+    font: 400 .82rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    box-shadow: 0 6px 18px rgba(0,0,0,.45); z-index: 10;
+    opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none;
+  }
+  .info:hover::after, .info:focus::after { opacity: 1; visibility: visible; }
   details summary { cursor: pointer; color: var(--dim); font-size: .9rem; }
   details[open] summary { margin-bottom: 10px; }
   .routing { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; }
@@ -119,11 +141,13 @@
           <option value="off">Off</option>
         </select>
       </label>
-      <label title="Pattern tracks listen on channels 17 to 32, which a MIDI cable can't reach. To clear their notes, the part is briefly pointed at this channel. Pick one your song doesn't use.">Spare channel <input id="spare" type="number" min="1" max="16" value="16"></label>
+      <label>Spare channel <span class="info" tabindex="0" data-tip="Used by hung note protection for pattern tracks. Pattern tracks listen on channels 17 to 32, which a MIDI cable can't reach, so an All Sound Off can't be sent to them directly. When you mute a pattern track, its part is pointed at this channel for a moment, All Sound Off is sent here to silence any ringing notes, and then the part is switched off. Any part already listening on this channel is silenced too, so pick a channel your song doesn't use. In Pattern mode the default of 16 is safe.">i</span> <input id="spare" type="number" min="1" max="16" value="16"></label>
       <label title="The QY700 resets every part's Receive Channel when you change style. With this on, the page checks the muted parts every second and mutes them again."><input id="keep" type="checkbox" checked> Keep mutes after style changes</label>
     </div>
     <div id="status" class="status">Click Connect MIDI to start. Works in Chrome, Edge and Opera.</div>
   </section>
+
+  <p class="tip"><b>Solo:</b> click a track's Solo to hear only that track (any earlier solo is released). <b>Hold Shift</b> while clicking Solo to add tracks and keep the ones already soloed.</p>
 
   <section class="panel">
     <div class="group-head">
@@ -148,7 +172,7 @@
       <button id="clearSolo">Clear solo</button>
       <button id="resend" title="Send every mute again, for example after a style change">Resend mutes</button>
     </div>
-    <p class="note">Click a track to mute or unmute it. Click <b>Solo</b> to hear only the soloed tracks; click it again to release.</p>
+    <p class="note">Click a track to mute or unmute it. Click <b>Solo</b> to hear only that track, and click it again to release. Hold <b>Shift</b> while clicking Solo (or the track) to solo several tracks at once; a normal click on another Solo releases the earlier ones.</p>
   </section>
 
   <section class="panel">
@@ -344,9 +368,16 @@
     if (userMute.has(p)) userMute.delete(p); else userMute.add(p);
     apply();
   }
-  function toggleSolo(t) {
+  function toggleSolo(t, add) {
     const p = partOf(t);
-    if (solo.has(p)) solo.delete(p); else solo.add(p);
+    if (add) {
+      if (solo.has(p)) solo.delete(p); else solo.add(p);
+    } else if (solo.size === 1 && solo.has(p)) {
+      solo.clear();
+    } else {
+      solo.clear();
+      solo.add(p);
+    }
     apply();
   }
 
@@ -384,9 +415,9 @@
       const el = document.createElement("div");
       el.className = "track";
       el.dataset.track = t.id;
-      el.innerHTML = `<button class="mute" title="Mute or unmute"><span class="num">${t.kind === "seq" ? "TR " : "PT "}${t.n}</span><span class="part"></span><span class="state"></span></button><button class="solo">Solo</button>`;
-      el.querySelector(".mute").onclick = () => toggleMute(t);
-      el.querySelector(".solo").onclick = () => toggleSolo(t);
+      el.innerHTML = `<button class="mute" title="Mute or unmute"><span class="num">${t.kind === "seq" ? "TR " : "PT "}${t.n}</span><span class="part"></span><span class="state"></span></button><button class="solo" title="Click: solo only this track. Shift+click: add this track to the tracks already soloed.">Solo</button>`;
+      el.querySelector(".mute").onclick = (e) => (e.shiftKey ? toggleSolo(t, true) : toggleMute(t));
+      el.querySelector(".solo").onclick = (e) => toggleSolo(t, e.shiftKey);
       $(t.kind === "seq" ? "grid-seq" : "grid-pat").appendChild(el);
     }
     const r = $("routing");
@@ -407,6 +438,11 @@
     }
     render();
   }
+
+  const setShift = (e) => document.body.classList.toggle("shift", e.shiftKey);
+  window.addEventListener("keydown", setShift);
+  window.addEventListener("keyup", setShift);
+  window.addEventListener("blur", () => document.body.classList.remove("shift"));
 
   $("connect").onclick = connect;
   $("out").onchange = pickPorts;
