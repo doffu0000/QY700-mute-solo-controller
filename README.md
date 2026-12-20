@@ -24,5 +24,3 @@ F0 43 10 4C 08 pp 04 cc F7   unmute (cc = the part's original channel)
 
 - Chrome, Edge or Opera (Web MIDI with SysEx)
 - A MIDI interface connected to the QY700's MIDI IN, and to MIDI OUT-A for Sync and Keep mutes
-
-Not affiliated with Yamaha.
