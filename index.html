@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>QY700 Track Mute Controller</title>
+<meta name="description" content="Mute, unmute and solo Yamaha QY700 tracks over MIDI from your browser, using XG Receive Channel SysEx with hung note protection.">
+<style>
+  :root {
+    --bg: #15171a;
+    --panel: #1e2126;
+    --panel2: #262a30;
+    --line: #353a42;
+    --text: #e6e8eb;
+    --dim: #8b929c;
+    --lcd: #9fe870;
+    --mute: #e0524a;
+    --solo: #f0b429;
+    --ok: #4fc08d;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.35rem; margin: 0 0 2px; letter-spacing: .02em; }
+  .sub { color: var(--dim); margin: 0 0 18px; font-size: .9rem; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+  label { color: var(--dim); font-size: .85rem; display: inline-flex; gap: 6px; align-items: center; }
+  select, input[type=number] {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 8px; font: inherit; font-size: .9rem;
+  }
+  select { max-width: 240px; }
+  input[type=number] { width: 4.2em; }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 12px; font: inherit; font-size: .88rem; cursor: pointer;
+  }
+  button:hover { border-color: #56606c; }
+  button:disabled { opacity: .45; cursor: default; }
+  .status {
+    font-family: ui-monospace, Consolas, monospace; font-size: .85rem;
+    color: var(--lcd); background: #0d1a0a; border: 1px solid #263d1d;
+    border-radius: 6px; padding: 6px 10px; min-height: 2.2em; margin-top: 12px;
+  }
+  .status.warn { color: var(--solo); }
+  .status.err { color: var(--mute); }
+  h2 { font-size: 1rem; margin: 0; }
+  .group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .group-head span { color: var(--dim); font-size: .82rem; }
+  .grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+  .track {
+    position: relative; display: flex; flex-direction: column;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--panel2); overflow: hidden;
+  }
+  .track .mute {
+    border: 0; border-radius: 0; background: transparent; padding: 12px 4px 10px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%;
+  }
+  .track .num { font-size: 1.25rem; font-weight: 650; }
+  .track .part { font-size: .72rem; color: var(--dim); }
+  .track .state { font-size: .7rem; letter-spacing: .08em; color: var(--ok); font-weight: 600; }
+  .track .solo {
+    border: 0; border-top: 1px solid var(--line); border-radius: 0;
+    background: #1b1e22; font-size: .75rem; padding: 5px 0; color: var(--dim); width: 100%;
+  }
+  .track.muted { border-color: #7a2f2b; background: #2a1918; }
+  .track.muted .state { color: var(--mute); }
+  .track.muted .num { color: #c9a19e; }
+  .track.soloed { border-color: var(--solo); }
+  .track.soloed .solo { background: var(--solo); color: #1a1405; font-weight: 700; }
+  .track.byso .state { color: var(--mute); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  details summary { cursor: pointer; color: var(--dim); font-size: .9rem; }
+  details[open] summary { margin-bottom: 10px; }
+  .routing { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; }
+  .routing label { justify-content: space-between; }
+  .note { color: var(--dim); font-size: .84rem; margin: 8px 0 0; }
+  .note code, .help code { color: var(--lcd); font-size: .82rem; }
+  #log {
+    font-family: ui-monospace, Consolas, monospace; font-size: .78rem; color: var(--dim);
+    background: #111316; border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px 10px; max-height: 220px; overflow: auto; white-space: pre; margin: 0;
+  }
+  .help { color: var(--dim); font-size: .86rem; }
+  .help li { margin-bottom: 4px; }
+  footer { color: var(--dim); font-size: .8rem; text-align: center; margin-top: 18px; }
+  footer a { color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>QY700 Track Mute Controller</h1>
+  <p class="sub">Mute, unmute and solo Yamaha QY700 tracks over MIDI. Uses the XG Receive Channel parameter, with optional hung note protection.</p>
+
+  <section class="panel">
+    <div class="row">
+      <button id="connect">Connect MIDI</button>
+      <label>MIDI Out <select id="out"><option value="">(not connected)</option></select></label>
+      <label>MIDI In <select id="in"><option value="">(none)</option></select></label>
+      <label title="The QY700's Utility mode Device Number, minus 1. 1 on the QY700 is 0 here.">Device <input id="dev" type="number" min="0" max="15" value="0"></label>
+      <button id="sync" disabled title="Read every part's Receive Channel from the QY700, so the buttons show its real state">Sync from QY700</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label title="Sent just before a mute so notes that are already sounding don't hang">Hung note protection
+        <select id="clear">
+          <option value="120">All Sound Off (cut)</option>
+          <option value="123">All Notes Off (fade)</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label title="Pattern tracks listen on channels 17 to 32, which a MIDI cable can't reach. To clear their notes, the part is briefly pointed at this channel. Pick one your song doesn't use.">Spare channel <input id="spare" type="number" min="1" max="16" value="16"></label>
+      <label title="The QY700 resets every part's Receive Channel when you change style. With this on, the page checks the muted parts every second and mutes them again."><input id="keep" type="checkbox" checked> Keep mutes after style changes</label>
+    </div>
+    <div id="status" class="status">Click Connect MIDI to start. Works in Chrome, Edge and Opera.</div>
+  </section>
+
+  <section class="panel">
+    <div class="group-head">
+      <h2>Sequence tracks 1 to 16</h2>
+      <span>Song mode tracks</span>
+    </div>
+    <div class="grid" id="grid-seq"></div>
+  </section>
+
+  <section class="panel">
+    <div class="group-head">
+      <h2>Pattern tracks 1 to 16</h2>
+      <span>Pattern mode, and the pattern tracks inside Song mode</span>
+    </div>
+    <div class="grid" id="grid-pat"></div>
+  </section>
+
+  <section class="panel">
+    <div class="actions">
+      <button id="muteAll">Mute all</button>
+      <button id="unmuteAll">Unmute all</button>
+      <button id="clearSolo">Clear solo</button>
+      <button id="resend" title="Send every mute again, for example after a style change">Resend mutes</button>
+    </div>
+    <p class="note">Click a track to mute or unmute it. Click <b>Solo</b> to hear only the soloed tracks; click it again to release.</p>
+  </section>
+
+  <section class="panel">
+    <details>
+      <summary>Track routing (Out Channel "TO TG")</summary>
+      <p class="note" style="margin-top:0">Each QY700 track plays through the tone generator part set on the song's Output Channels page (TO TG). These defaults match a new song. If you changed TO TG, set the same part here. Tracks that share a part are muted together.</p>
+      <div class="routing" id="routing"></div>
+      <p><button id="resetRouting">Reset to defaults</button></p>
+    </details>
+  </section>
+
+  <section class="panel">
+    <details>
+      <summary>MIDI log</summary>
+      <pre id="log"></pre>
+      <p><button id="clearLog">Clear log</button></p>
+    </details>
+  </section>
+
+  <section class="panel help">
+    <details>
+      <summary>How it works</summary>
+      <ul>
+        <li>The QY700 has no MIDI message for its MUTE and SOLO keys. Instead, this page switches a track's tone generator part off with the XG Receive Channel parameter: <code>F0 43 10 4C 08 pp 04 7F F7</code>. Unmuting sets it back to its original channel: <code>F0 43 10 4C 08 pp 04 cc F7</code>.</li>
+        <li>Muting while a note is sounding can leave it hanging, because the part stops receiving the note off. Hung note protection sends All Sound Off (or All Notes Off) to the part just before muting it. Sequence tracks get it on their own channel. Pattern tracks are briefly pointed at the spare channel to receive it.</li>
+        <li>The QY700 resets the parts when you change style, which unmutes everything. Section changes within a style keep the mutes. Leave "Keep mutes after style changes" on, or press Resend mutes.</li>
+        <li>Connect MIDI In too, so Sync and Keep mutes can read the QY700's settings. Without it, the page assumes the default channels.</li>
+        <li>Windows lets only one program use a MIDI port at a time. Close other MIDI software if the port won't open.</li>
+      </ul>
+    </details>
+  </section>
+
+  <footer>Made for <a href="https://qyexplorer.doffu.net/">QY Explorer</a>. Not affiliated with Yamaha.</footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const hex = (b) => b.map((x) => x.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("qy700mute." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("qy700mute." + k, JSON.stringify(v)); } catch {} },
+  };
+
+  const TRACKS = [];
+  for (let i = 0; i < 16; i++) TRACKS.push({ id: "s" + (i + 1), kind: "seq", n: i + 1, defPart: i });
+  for (let i = 0; i < 16; i++) TRACKS.push({ id: "p" + (i + 1), kind: "pat", n: i + 1, defPart: 16 + i });
+  let routing = store.get("routing", null) || {};
+  const partOf = (t) => (routing[t.id] ?? t.defPart);
+
+  const orig = Array.from({ length: 32 }, (_, p) => p);
+  const userMute = new Set();
+  const solo = new Set();
+  const applied = new Set();
+
+  let access = null, out = null, inp = null;
+  const waiters = [];
+
+  const log = (dir, bytes) => {
+    const el = $("log");
+    const line = `${new Date().toLocaleTimeString()} ${dir} ${hex(bytes)}\n`;
+    el.textContent = (line + el.textContent).slice(0, 20000);
+  };
+  const status = (msg, kind = "") => { const s = $("status"); s.textContent = msg; s.className = "status " + kind; };
+
+  const dev = () => Math.max(0, Math.min(15, parseInt($("dev").value, 10) || 0));
+  const sendQueue = [];
+  let sending = false;
+  function send(...msgs) {
+    for (const m of msgs) sendQueue.push(m);
+    if (!sending) pump();
+  }
+  function pump() {
+    if (!out || !sendQueue.length) { sending = false; return; }
+    sending = true;
+    const m = sendQueue.shift();
+    try { out.send(m); log("OUT", m); } catch (e) { status("Send failed: " + e.message, "err"); }
+    setTimeout(pump, 8);
+  }
+  const rcvMsg = (part, val) => [0xF0, 0x43, 0x10 | dev(), 0x4C, 0x08, part, 0x04, val, 0xF7];
+  const rcvReq = (part) => [0xF0, 0x43, 0x30 | dev(), 0x4C, 0x08, part, 0x04, 0xF7];
+
+  function muteMsgs(part) {
+    const msgs = [];
+    const mode = $("clear").value;
+    if (mode !== "off") {
+      const cc = parseInt(mode, 10);
+      const ch = orig[part];
+      if (ch >= 0 && ch <= 15) {
+        msgs.push([0xB0 | ch, cc, 0]);
+      } else {
+        const spare = Math.max(1, Math.min(16, parseInt($("spare").value, 10) || 16)) - 1;
+        msgs.push(rcvMsg(part, spare), [0xB0 | spare, cc, 0]);
+      }
+    }
+    msgs.push(rcvMsg(part, 0x7F));
+    return msgs;
+  }
+  const unmuteMsgs = (part) => [rcvMsg(part, orig[part])];
+
+  function onMidi(e) {
+    const d = Array.from(e.data);
+    if (d[0] === 0xF8 || d[0] === 0xFE) return;
+    if (d[0] === 0xF0 && d[1] === 0x43 && (d[2] & 0xF0) === 0x10 && d[3] === 0x4C && d[4] === 0x08 && d[6] === 0x04 && d.length >= 9) {
+      log("IN ", d);
+      const part = d[5], val = d[7];
+      for (let i = waiters.length - 1; i >= 0; i--) {
+        if (waiters[i].part === part) { waiters[i].resolve(val); waiters.splice(i, 1); }
+      }
+    }
+  }
+  function request(part, ms = 400) {
+    return new Promise((resolve) => {
+      const w = { part, resolve };
+      waiters.push(w);
+      send(rcvReq(part));
+      setTimeout(() => {
+        const i = waiters.indexOf(w);
+        if (i >= 0) { waiters.splice(i, 1); resolve(null); }
+      }, ms);
+    });
+  }
+
+  async function connect() {
+    if (!navigator.requestMIDIAccess) { status("This browser has no Web MIDI. Use Chrome, Edge or Opera.", "err"); return; }
+    try {
+      access = await navigator.requestMIDIAccess({ sysex: true });
+    } catch (e) {
+      status("MIDI access was refused. Allow MIDI and SysEx for this page, then try again.", "err");
+      return;
+    }
+    access.onstatechange = fillPorts;
+    fillPorts();
+    status("Connected. Choose the MIDI Out (and In) your QY700 is on.");
+  }
+  function fillPorts() {
+    const fill = (sel, ports, saved, none) => {
+      const cur = sel.value || saved;
+      sel.innerHTML = `<option value="">${none}</option>`;
+      for (const p of ports.values()) {
+        const o = document.createElement("option");
+        o.value = p.id; o.textContent = p.name; sel.appendChild(o);
+      }
+      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    };
+    fill($("out"), access.outputs, store.get("out", ""), "(choose)");
+    fill($("in"), access.inputs, store.get("in", ""), "(none)");
+    pickPorts();
+  }
+  function pickPorts() {
+    out = access && $("out").value ? access.outputs.get($("out").value) : null;
+    const newIn = access && $("in").value ? access.inputs.get($("in").value) : null;
+    if (inp && inp !== newIn) inp.onmidimessage = null;
+    inp = newIn;
+    if (inp) inp.onmidimessage = onMidi;
+    store.set("out", $("out").value); store.set("in", $("in").value);
+    $("sync").disabled = !(out && inp);
+    if (out && inp) syncFromDevice();
+    else if (out) status("Ready. Connect MIDI In as well to read the QY700's state.", "warn");
+  }
+
+  async function syncFromDevice() {
+    if (!out || !inp) return;
+    status("Reading the QY700's 32 parts...");
+    let answered = 0;
+    for (let p = 0; p < 32; p++) {
+      const v = await request(p);
+      if (v === null) continue;
+      answered++;
+      if (v === 0x7F) { applied.add(p); if (!solo.size) userMute.add(p); }
+      else { orig[p] = v; applied.delete(p); if (!solo.size) userMute.delete(p); }
+    }
+    render();
+    if (!answered) status("No answer from the QY700. Check the MIDI In cable (from QY700 OUT-A) and the device number.", "err");
+    else status(`Synced ${answered} parts from the QY700.`);
+  }
+
+  const wantMuted = (p) => (solo.size ? !solo.has(p) : userMute.has(p));
+  function apply() {
+    if (!out) { render(); status("Choose a MIDI Out first.", "warn"); return; }
+    for (let p = 0; p < 32; p++) {
+      const want = wantMuted(p);
+      if (want && !applied.has(p)) { send(...muteMsgs(p)); applied.add(p); }
+      else if (!want && applied.has(p)) { send(...unmuteMsgs(p)); applied.delete(p); }
+    }
+    render();
+  }
+
+  function toggleMute(t) {
+    const p = partOf(t);
+    if (solo.size) { solo.clear(); }
+    if (userMute.has(p)) userMute.delete(p); else userMute.add(p);
+    apply();
+  }
+  function toggleSolo(t) {
+    const p = partOf(t);
+    if (solo.has(p)) solo.delete(p); else solo.add(p);
+    apply();
+  }
+
+  let polling = false;
+  setInterval(async () => {
+    if (polling || !$("keep").checked || !out || !inp || !applied.size || sendQueue.length) return;
+    polling = true;
+    let fixed = 0;
+    for (const p of [...applied]) {
+      const v = await request(p, 300);
+      if (v !== null && v !== 0x7F && wantMuted(p)) {
+        orig[p] = v;
+        send(...muteMsgs(p));
+        fixed++;
+      }
+    }
+    if (fixed) status(`The QY700 reset ${fixed} muted part${fixed > 1 ? "s" : ""} (style change?). Muted again.`, "warn");
+    polling = false;
+  }, 1000);
+
+  function render() {
+    for (const t of TRACKS) {
+      const el = document.querySelector(`[data-track="${t.id}"]`);
+      if (!el) continue;
+      const p = partOf(t);
+      const muted = wantMuted(p);
+      el.classList.toggle("muted", muted);
+      el.classList.toggle("soloed", solo.has(p));
+      el.querySelector(".part").textContent = "Part " + (p + 1);
+      el.querySelector(".state").textContent = muted ? (solo.size && !userMute.has(p) ? "SOLO MUTE" : "MUTED") : "ON";
+    }
+  }
+  function build() {
+    for (const t of TRACKS) {
+      const el = document.createElement("div");
+      el.className = "track";
+      el.dataset.track = t.id;
+      el.innerHTML = `<button class="mute" title="Mute or unmute"><span class="num">${t.kind === "seq" ? "TR " : "PT "}${t.n}</span><span class="part"></span><span class="state"></span></button><button class="solo">Solo</button>`;
+      el.querySelector(".mute").onclick = () => toggleMute(t);
+      el.querySelector(".solo").onclick = () => toggleSolo(t);
+      $(t.kind === "seq" ? "grid-seq" : "grid-pat").appendChild(el);
+    }
+    const r = $("routing");
+    r.innerHTML = "";
+    for (const t of TRACKS) {
+      const lab = document.createElement("label");
+      lab.textContent = (t.kind === "seq" ? "Sequence track " : "Pattern track ") + t.n;
+      const sel = document.createElement("select");
+      for (let p = 0; p < 32; p++) sel.add(new Option("Part " + (p + 1), p));
+      sel.value = partOf(t);
+      sel.onchange = () => {
+        routing[t.id] = parseInt(sel.value, 10);
+        store.set("routing", routing);
+        render();
+      };
+      lab.appendChild(sel);
+      r.appendChild(lab);
+    }
+    render();
+  }
+
+  $("connect").onclick = connect;
+  $("out").onchange = pickPorts;
+  $("in").onchange = pickPorts;
+  $("sync").onclick = syncFromDevice;
+  $("muteAll").onclick = () => { solo.clear(); for (const t of TRACKS) userMute.add(partOf(t)); apply(); };
+  $("unmuteAll").onclick = () => { solo.clear(); userMute.clear(); apply(); };
+  $("clearSolo").onclick = () => { solo.clear(); apply(); };
+  $("resend").onclick = () => {
+    if (!out) { status("Choose a MIDI Out first.", "warn"); return; }
+    let n = 0;
+    for (let p = 0; p < 32; p++) if (wantMuted(p)) { send(...muteMsgs(p)); applied.add(p); n++; }
+    status(n ? `Sent ${n} mute${n > 1 ? "s" : ""} again.` : "Nothing is muted.");
+  };
+  $("resetRouting").onclick = () => { routing = {}; store.set("routing", routing); build(); };
+  $("clearLog").onclick = () => { $("log").textContent = ""; };
+  for (const id of ["dev", "clear", "spare"]) {
+    const el = $(id);
+    el.value = store.get(id, el.value);
+    el.onchange = () => store.set(id, el.value);
+  }
+  $("keep").checked = store.get("keep", true);
+  $("keep").onchange = () => store.set("keep", $("keep").checked);
+
+  build();
+})();
+</script>
+</body>
+</html>
