@@ -161,8 +161,9 @@
   button.armed-clear { background: var(--qy100); border-color: var(--qy100); font-weight: 700; }
   details summary { cursor: pointer; font-size: 0.95rem; font-weight: 600; color: var(--heading); text-transform: uppercase; letter-spacing: 0.04em; }
   details[open] summary { margin-bottom: 0.75rem; }
-  .routing { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.4rem 1rem; }
-  .routing label { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+  .routing { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.4rem 1rem; margin-top: 0.75rem; }
+  .routing label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+  .routing label span { flex: 1; }
   .note { color: var(--muted); font-size: 0.8rem; margin: 0.75rem 0 0; line-height: 1.5; }
   code { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: var(--heading); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.25rem; }
   #log {
@@ -203,6 +204,13 @@
     </div>
     <div class="settings-box">
       <div class="row">
+        <label class="field"><span class="field-label">Mute target <span class="info" tabindex="0" data-tip="QY700 sound switches the track's tone generator part off (Receive Channel). External gear sends Expression (CC11) 0 on the track's MIDI OUT channel, set under Track Routing, and 127 to unmute. For CC11 to reach your synth, set Echo Back on the QY700's Utility mode MIDI page to Thru A, Thru B or Thru A,B for the MIDI IN this page is plugged into. Your synth must respond to CC11, and any CC11 events in the track itself will bring it back.">i</span></span>
+          <select id="target">
+            <option value="int">QY700 sound</option>
+            <option value="ext">External gear (CC11)</option>
+            <option value="both">Both</option>
+          </select>
+        </label>
         <label class="field"><span class="field-label">Hung note protection <span class="info" tabindex="0" data-tip="Sent just before a mute so notes that are already sounding don't hang. All Sound Off cuts them instantly. All Notes Off lets them fade out naturally.">i</span></span>
           <select id="clear">
             <option value="120">All Sound Off (cut)</option>
@@ -262,8 +270,9 @@
 
   <section>
     <details>
-      <summary>Track Routing (Out Channel "TO TG")</summary>
-      <p class="note" style="margin-top:0">Each QY700 track plays through the tone generator part set on the song's Output Channels page (TO TG). These defaults match a new song. If you changed TO TG, set the same part here. Tracks that share a part are muted together.</p>
+      <summary>Track Routing (Output Channels)</summary>
+      <p class="note" style="margin-top:0">The first menu is the tone generator part set on the song's Output Channels page (TO TG). These defaults match a new song. If you changed TO TG, set the same part here. Tracks that share a part are muted together.</p>
+      <p class="note">The second menu is the channel the track is sent on from MIDI OUT (its OUT-A or OUT-B value on the same page). It's used when Mute target is External gear or Both. Tracks left at Off aren't muted on external gear. Tracks that share a channel are muted there only when all of them are muted.</p>
       <div class="routing" id="routing"></div>
       <p><button id="resetRouting">Reset to Defaults</button></p>
     </details>
@@ -288,6 +297,7 @@
         <li>The QY700 has no MIDI message for its MUTE and SOLO keys. Instead, this page switches a track's tone generator part off with the XG Receive Channel parameter: <code>F0 43 10 4C 08 pp 04 7F F7</code>. Unmuting sets it back to its original channel: <code>F0 43 10 4C 08 pp 04 cc F7</code>.</li>
         <li>Muting while a note is sounding can leave it hanging, because the part stops receiving the note off. Hung note protection sends All Sound Off (or All Notes Off) to the part just before muting it. Sequence tracks get it on their own channel. Pattern tracks are briefly pointed at the spare channel to receive it.</li>
         <li>The QY700 resets the parts when you change style, which unmutes everything. Section changes within a style keep the mutes. Turn on "Keep mutes after style changes", or press Resend Mutes after changing style.</li>
+        <li>Mute target External gear sends Expression (CC11) 0 on each muted track's MIDI OUT channel, and 127 to unmute. The QY700 passes it on to your synth only when Echo Back (Utility mode, MIDI page) is set to Thru. Everything else the page sends is passed on too, so an XG synth may also act on the Receive Channel messages. The notes are still sent, at zero expression.</li>
         <li>Connect MIDI In too, so Sync and Keep mutes can read the QY700's settings. Without it, the page assumes the default channels.</li>
         <li>Windows lets only one program use a MIDI port at a time. Close other MIDI software if the port won't open.</li>
       </ul>
@@ -312,11 +322,14 @@
   for (let i = 0; i < 16; i++) TRACKS.push({ id: "p" + (i + 1), kind: "pat", n: i + 1, defPart: 16 + i });
   let routing = store.get("routing", null) || {};
   const partOf = (t) => (routing[t.id] ?? t.defPart);
+  let extCh = store.get("extch", null) || {};
+  const extOf = (t) => (extCh[t.id] ?? -1);
 
   const orig = Array.from({ length: 32 }, (_, p) => p);
   const userMute = new Set();
   const solo = new Set();
   const applied = new Set();
+  const extApplied = new Set();
 
   let access = null, out = null, inp = null;
   const waiters = [];
@@ -447,12 +460,32 @@
   }
 
   const wantMuted = (p) => (solo.size ? !solo.has(p) : userMute.has(p));
+  const useInt = () => $("target").value !== "ext";
+  const useExt = () => $("target").value !== "int";
+  const wantInt = (p) => useInt() && wantMuted(p);
+  function extWanted() {
+    const all = new Map();
+    for (const t of TRACKS) {
+      const c = extOf(t);
+      if (c < 0) continue;
+      all.set(c, (all.has(c) ? all.get(c) : true) && wantMuted(partOf(t)));
+    }
+    const s = new Set();
+    if (useExt()) for (const [c, m] of all) if (m) s.add(c);
+    return s;
+  }
+  const cc11 = (c, v) => [0xB0 | c, 11, v];
   function apply() {
     if (!out) { render(); status("Choose a MIDI Out first.", "warn"); return; }
     for (let p = 0; p < 32; p++) {
-      const want = wantMuted(p);
+      const want = wantInt(p);
       if (want && !applied.has(p)) { send(...muteMsgs(p)); applied.add(p); }
       else if (!want && applied.has(p)) { send(...unmuteMsgs(p)); applied.delete(p); }
+    }
+    const ext = extWanted();
+    for (let c = 0; c < 16; c++) {
+      if (ext.has(c) && !extApplied.has(c)) { send(cc11(c, 0)); extApplied.add(c); }
+      else if (!ext.has(c) && extApplied.has(c)) { send(cc11(c, 127)); extApplied.delete(c); }
     }
     render();
   }
@@ -483,7 +516,7 @@
     let fixed = 0;
     for (const p of [...applied]) {
       const v = await request(p, 300, true);
-      if (v !== null && v !== 0x7F && wantMuted(p)) {
+      if (v !== null && v !== 0x7F && wantInt(p)) {
         orig[p] = v;
         send(...muteMsgs(p));
         fixed++;
@@ -501,7 +534,8 @@
       const muted = wantMuted(p);
       el.classList.toggle("muted", muted);
       el.classList.toggle("soloed", solo.has(p));
-      el.querySelector(".part").textContent = "Part " + (p + 1);
+      const c = extOf(t);
+      el.querySelector(".part").textContent = "Part " + (p + 1) + (useExt() && c >= 0 ? ", Ch " + (c + 1) : "");
       el.querySelector(".state").textContent = muted ? (solo.size && !userMute.has(p) ? "SOLO MUTE" : "MUTED") : "ON";
     }
     renderScenes();
@@ -570,6 +604,7 @@
     });
   }
   function build() {
+    for (const g of ["grid-seq", "grid-pat"]) $(g).innerHTML = "";
     for (const t of TRACKS) {
       const el = document.createElement("div");
       el.className = "track";
@@ -583,8 +618,10 @@
     r.innerHTML = "";
     for (const t of TRACKS) {
       const lab = document.createElement("label");
-      lab.textContent = (t.kind === "seq" ? "Sequence track " : "Pattern track ") + t.n;
+      const name = document.createElement("span");
+      name.textContent = (t.kind === "seq" ? "Sequence track " : "Pattern track ") + t.n;
       const sel = document.createElement("select");
+      sel.title = "Tone generator part (TO TG)";
       for (let p = 0; p < 32; p++) sel.add(new Option("Part " + (p + 1), p));
       sel.value = partOf(t);
       sel.onchange = () => {
@@ -592,7 +629,17 @@
         store.set("routing", routing);
         render();
       };
-      lab.appendChild(sel);
+      const ch = document.createElement("select");
+      ch.title = "MIDI OUT channel";
+      ch.add(new Option("Out Off", -1));
+      for (let c = 0; c < 16; c++) ch.add(new Option("Out Ch " + (c + 1), c));
+      ch.value = extOf(t);
+      ch.onchange = () => {
+        extCh[t.id] = parseInt(ch.value, 10);
+        store.set("extch", extCh);
+        apply();
+      };
+      lab.append(name, sel, ch);
       r.appendChild(lab);
     }
     render();
@@ -616,10 +663,11 @@
   $("resend").onclick = () => {
     if (!out) { status("Choose a MIDI Out first.", "warn"); return; }
     let n = 0;
-    for (let p = 0; p < 32; p++) if (wantMuted(p)) { send(...muteMsgs(p)); applied.add(p); n++; }
+    for (let p = 0; p < 32; p++) if (wantInt(p)) { send(...muteMsgs(p)); applied.add(p); n++; }
+    for (const c of extWanted()) { send(cc11(c, 0)); extApplied.add(c); n++; }
     status(n ? `Sent ${n} mute${n > 1 ? "s" : ""} again.` : "Nothing is muted.");
   };
-  $("resetRouting").onclick = () => { routing = {}; store.set("routing", routing); build(); };
+  $("resetRouting").onclick = () => { routing = {}; extCh = {}; store.set("routing", routing); store.set("extch", extCh); build(); apply(); };
   $("clearLog").onclick = () => { $("log").textContent = ""; };
   for (const id of ["dev", "clear", "spare"]) {
     const el = $(id);
@@ -634,6 +682,8 @@
   };
   $("showChecks").checked = store.get("showChecks", false);
   $("showChecks").onchange = () => store.set("showChecks", $("showChecks").checked);
+  $("target").value = store.get("target", "int");
+  $("target").onchange = () => { store.set("target", $("target").value); apply(); };
   $("keep").checked = store.get("keep", false);
   $("keep").onchange = () => store.set("keep", $("keep").checked);
 
