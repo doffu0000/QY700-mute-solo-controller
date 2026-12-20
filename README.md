@@ -1,8 +1,8 @@
-# QY700 Track Mute Controller
+# QY700 Mute Solo Controller
 
 A one page Web MIDI tool for muting, unmuting and soloing Yamaha QY700 tracks from a browser.
 
-**Open it:** https://doffu0000.github.io/qy700-mute-controller/
+**Open it:** https://doffu0000.github.io/QY700-mute-solo-controller/
 
 The QY700 has no MIDI message for its MUTE and SOLO keys. This page mutes a track by switching its tone generator part off with the XG Receive Channel parameter, and unmutes it by restoring the original channel:
 
