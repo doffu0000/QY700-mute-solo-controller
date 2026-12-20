@@ -5,200 +5,285 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <title>QY700 Mute Solo Controller</title>
-<meta name="description" content="Mute, unmute and solo Yamaha QY700 tracks over MIDI from your browser, using XG Receive Channel SysEx with hung note protection.">
+<meta name="description" content="Mute, unmute and solo Yamaha QY700 tracks over MIDI from your browser, using XG Receive Channel SysEx with hung note protection and scenes.">
+<script>
+  try { if (JSON.parse(localStorage.getItem("qy700mute.dark"))) document.documentElement.dataset.theme = "dark"; } catch {}
+</script>
 <style>
+  @font-face {
+    font-family: "Sora"; font-style: normal; font-weight: 100 800; font-display: swap;
+    src: url("fonts/sora-latin-ext.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  }
+  @font-face {
+    font-family: "Sora"; font-style: normal; font-weight: 100 800; font-display: swap;
+    src: url("fonts/sora-latin.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
   :root {
-    --bg: #15171a;
-    --panel: #1e2126;
-    --panel2: #262a30;
-    --line: #353a42;
-    --text: #e6e8eb;
-    --dim: #8b929c;
-    --lcd: #9fe870;
-    --mute: #e0524a;
-    --solo: #f0b429;
-    --ok: #4fc08d;
-    --radius: 8px;
+    color-scheme: light;
+    --bg: #ffffff;
+    --panel: #f6f7f8;
+    --border: #e1e4e8;
+    --text: #30373e;
+    --heading: #23282d;
+    --muted: #6b7280;
+    --accent: #475260;
+    --accent-text: var(--accent);
+    --qy100: #ff5733;
+    --solo: #ffc300;
+    --solo-text: #9a7300;
+    --teal: #2a7f86;
+    --mute-bg: #fff0eb;
+    --tip-bg: #fff8e1;
+    --tooltip-bg: #23282d;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0e1411;
+    --panel: #16201b;
+    --border: #2b3a32;
+    --text: #d3ddd6;
+    --heading: #edf5ef;
+    --muted: #96a89c;
+    --accent: #4c6b59;
+    --accent-text: #b3cbbb;
+    --solo-text: #ffc300;
+    --teal: #5cc0c8;
+    --mute-bg: #2e1a13;
+    --tip-bg: #241f0e;
+    --tooltip-bg: #22302a;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  body { margin: 0; font-family: "Sora", Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); }
+  #brand-bar { height: 5px; background: linear-gradient(90deg, #ff5733, #ffc300, #33ff57, #33a1ff, #8a33ff, #ff33a8); }
+  header { padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); }
+  #header-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
+  #header-brand { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+  #site-logo { display: block; height: 3.125rem; width: auto; }
+  :root[data-theme="dark"] #site-logo { padding: 0.2rem 0.45rem; border-radius: 8px; background: #f6f7f8; }
+  h1 { margin: 0; font-size: 1.3rem; font-weight: 600; color: var(--heading); }
+  h2 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--heading); text-transform: uppercase; letter-spacing: 0.04em; }
+  #header-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  #join-btn {
+    display: inline-block; padding: 10px 20px; border-radius: 5px; background: var(--accent); color: #fff;
+    font-weight: 500; font-size: 0.9rem; text-decoration: none; box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.5);
   }
-  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
-  h1 { font-size: 1.35rem; margin: 0 0 2px; letter-spacing: .02em; }
-  .sub { color: var(--dim); margin: 0 0 18px; font-size: .9rem; }
-  .panel {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px;
+  #join-btn:hover { opacity: 0.88; }
+  .sub { color: var(--muted); margin: 0.6rem 0 0; font-size: 0.85rem; }
+  main { max-width: 1200px; margin: 0 auto; padding: 1.25rem 1.5rem 2.5rem; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.8rem; color: var(--muted); }
+  .field-label { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .field.grow { flex: 1 1 12rem; }
+  .field.grow select { width: 100%; }
+  select, input[type="number"], button {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 5px;
+    padding: 0.4rem 0.6rem; font-family: inherit; font-size: 0.9rem;
   }
-  .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
-  label { color: var(--dim); font-size: .85rem; display: inline-flex; gap: 6px; align-items: center; }
-  select, input[type=number] {
-    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 6px; padding: 5px 8px; font: inherit; font-size: .9rem;
-  }
-  select { max-width: 240px; }
-  input[type=number] { width: 4.2em; }
+  select, input[type="number"] { background: var(--bg); }
+  input[type="number"] { width: 4.6rem; }
   button {
-    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 6px; padding: 6px 12px; font: inherit; font-size: .88rem; cursor: pointer;
+    cursor: pointer; background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 500;
+    transition: transform 0.08s ease, box-shadow 0.08s ease, opacity 0.08s ease;
   }
-  button:hover { border-color: #56606c; }
-  button:disabled { opacity: .45; cursor: default; }
+  button:hover:not(:disabled) { opacity: 0.88; }
+  button:active:not(:disabled) { transform: translateY(1px) scale(0.97); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.35); opacity: 0.85; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-warning { background: var(--qy100); border-color: var(--qy100); }
+  .settings-box { margin-top: 0.9rem; border: 2px solid var(--qy100); border-radius: 10px; padding: 0.6rem 0.9rem; }
+  .settings-box .row { align-items: center; }
   .status {
-    font-family: ui-monospace, Consolas, monospace; font-size: .85rem;
-    color: var(--lcd); background: #0d1a0a; border: 1px solid #263d1d;
-    border-radius: 6px; padding: 6px 10px; min-height: 2.2em; margin-top: 12px;
+    margin-top: 0.9rem; border: 2px solid var(--accent-text); border-radius: 10px; padding: 0.55rem 0.9rem;
+    font-size: 0.85rem; min-height: 2.4rem;
   }
-  .status.warn { color: var(--solo); }
-  .status.err { color: var(--mute); }
-  h2 { font-size: 1rem; margin: 0; }
-  .group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
-  .group-head span { color: var(--dim); font-size: .82rem; }
-  .grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
-  @media (max-width: 760px) { .grid { grid-template-columns: repeat(4, 1fr); } }
-  .track {
-    position: relative; display: flex; flex-direction: column;
-    border: 1px solid var(--line); border-radius: var(--radius);
-    background: var(--panel2); overflow: hidden;
-  }
-  .track .mute {
-    border: 0; border-radius: 0; background: transparent; padding: 12px 4px 10px;
-    display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%;
-  }
-  .track .num { font-size: 1.25rem; font-weight: 650; }
-  .track .part { font-size: .72rem; color: var(--dim); }
-  .track .state { font-size: .7rem; letter-spacing: .08em; color: var(--ok); font-weight: 600; }
-  .track .solo {
-    border: 0; border-top: 1px solid var(--line); border-radius: 0;
-    background: #1b1e22; font-size: .75rem; padding: 5px 0; color: var(--dim); width: 100%;
-  }
-  body.shift .track .solo::before { content: "+ "; color: var(--solo); font-weight: 700; }
-  body.shift .track.soloed .solo::before { color: #1a1405; }
-  .tip {
-    margin: 0 0 14px; padding: 9px 14px; border-radius: var(--radius);
-    background: #2a2412; border: 1px solid #5c4a17; color: #e9d9a8; font-size: .88rem;
-  }
-  .tip b { color: var(--solo); }
-  .track.muted { border-color: #7a2f2b; background: #2a1918; }
-  .track.muted .state { color: var(--mute); }
-  .track.muted .num { color: #c9a19e; }
-  .track.soloed { border-color: var(--solo); }
-  .track.soloed .solo { background: var(--solo); color: #1a1405; font-weight: 700; }
-  .track.byso .state { color: var(--mute); }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .status.warn { border-color: var(--solo); }
+  .status.err { border-color: var(--qy100); color: var(--qy100); }
   .info {
-    position: relative; display: inline-flex; align-items: center; justify-content: center;
-    width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--dim);
-    color: var(--dim); font: italic 600 11px/1 Georgia, serif; cursor: help; outline: none;
+    position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 1px solid var(--border); background: var(--bg);
+    color: var(--muted); font: italic 0.65rem/1 Georgia, serif; cursor: help; outline: none;
   }
-  .info:hover, .info:focus { color: var(--text); border-color: var(--text); }
+  .info:hover, .info:focus { color: #fff; background: var(--accent); border-color: var(--accent); }
   .info::after {
-    content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%);
-    width: 300px; max-width: 80vw; padding: 9px 11px; border-radius: 6px;
-    background: #0f1114; border: 1px solid var(--line); color: var(--text);
-    font: 400 .82rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    box-shadow: 0 6px 18px rgba(0,0,0,.45); z-index: 10;
-    opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none;
+    content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%);
+    width: 22rem; max-width: 80vw; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--tooltip-bg); color: #fff;
+    font: 400 0.72rem/1.4 "Sora", Helvetica, Arial, sans-serif; text-align: left; text-transform: none; letter-spacing: 0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); z-index: 50; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.05s linear;
   }
+  .info.left::after { left: auto; right: -0.5rem; transform: none; }
   .info:hover::after, .info:focus::after { opacity: 1; visibility: visible; }
-  details summary { cursor: pointer; color: var(--dim); font-size: .9rem; }
-  details[open] summary { margin-bottom: 10px; }
-  .routing { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; }
-  .routing label { justify-content: space-between; }
-  .note { color: var(--dim); font-size: .84rem; margin: 8px 0 0; }
-  .note code, .help code { color: var(--lcd); font-size: .82rem; }
-  #log {
-    font-family: ui-monospace, Consolas, monospace; font-size: .78rem; color: var(--dim);
-    background: #111316; border: 1px solid var(--line); border-radius: 6px;
-    padding: 8px 10px; max-height: 220px; overflow: auto; white-space: pre; margin: 0;
+  .toggle { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+  .toggle-switch { position: relative; display: inline-block; flex-shrink: 0; width: 2.4rem; height: 1.3rem; }
+  .toggle-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .toggle-track { position: absolute; inset: 0; background: var(--border); border-radius: 999px; cursor: pointer; transition: background 0.15s; }
+  .toggle-track::before {
+    content: ""; position: absolute; height: 1rem; width: 1rem; left: 0.15rem; top: 0.15rem; background: #fff;
+    border-radius: 50%; transition: transform 0.15s; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   }
-  .help { color: var(--dim); font-size: .86rem; }
-  .help li { margin-bottom: 4px; }
-  footer { color: var(--dim); font-size: .8rem; text-align: center; margin-top: 18px; }
-  footer a { color: var(--dim); }
+  .toggle-switch input:checked + .toggle-track { background: var(--accent); }
+  .toggle-switch input:checked + .toggle-track::before { transform: translateX(1.1rem); }
+  .toggle-switch input:focus-visible + .toggle-track { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  .group-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.9rem; flex-wrap: wrap; }
+  .group-head > span { color: var(--muted); font-size: 0.8rem; }
+  .tip { margin: 0 0 1rem; padding: 0.65rem 1rem; border-radius: 10px; background: var(--tip-bg); border: 2px solid var(--solo); font-size: 0.85rem; }
+  .tip b { color: var(--solo-text); }
+  .grid, .scenes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 0.5rem; }
+  @media (max-width: 760px) { .grid, .scenes { grid-template-columns: repeat(4, 1fr); } }
+  .track { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); overflow: hidden; }
+  .track button { border: 0; border-radius: 0; box-shadow: none; }
+  .track .mute { background: transparent; color: var(--text); padding: 0.8rem 0.25rem 0.65rem; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; width: 100%; }
+  .track .num { font-size: 1.15rem; font-weight: 600; color: var(--heading); }
+  .track .part { font-size: 0.68rem; color: var(--muted); }
+  .track .state { font-size: 0.66rem; letter-spacing: 0.08em; font-weight: 600; color: var(--teal); }
+  .track .solo { border-top: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: 0.75rem; padding: 0.3rem 0; width: 100%; }
+  .track.muted { border-color: var(--qy100); background: var(--mute-bg); }
+  .track.muted .state { color: var(--qy100); }
+  .track.soloed { border-color: var(--solo); box-shadow: 0 0 0 1px var(--solo); }
+  .track.soloed .solo { background: var(--solo); color: #23282d; font-weight: 700; }
+  body.shift .track .solo::before { content: "+ "; color: var(--solo-text); font-weight: 700; }
+  body.shift .track.soloed .solo::before { color: #23282d; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .scene {
+    display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.65rem 0.25rem;
+    background: var(--bg); color: var(--muted); border: 1px dashed var(--border); border-radius: 8px;
+  }
+  .scene .snum { font-size: 1.05rem; font-weight: 600; }
+  .scene .ssum { font-size: 0.66rem; }
+  .scene.saved { border: 1px solid var(--accent-text); color: var(--heading); }
+  .scene.saved .ssum { color: var(--muted); }
+  .scene.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .scene.active .ssum { color: #fff; opacity: 0.85; }
+  .scenes.store .scene { border: 2px dashed var(--solo); }
+  .scenes.clear .scene.saved { border: 2px dashed var(--qy100); }
+  button.armed-store { background: var(--solo); border-color: var(--solo); color: #23282d; font-weight: 700; }
+  button.armed-clear { background: var(--qy100); border-color: var(--qy100); font-weight: 700; }
+  details summary { cursor: pointer; font-size: 0.95rem; font-weight: 600; color: var(--heading); text-transform: uppercase; letter-spacing: 0.04em; }
+  details[open] summary { margin-bottom: 0.75rem; }
+  .routing { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.4rem 1rem; }
+  .routing label { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+  .note { color: var(--muted); font-size: 0.8rem; margin: 0.75rem 0 0; line-height: 1.5; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: var(--heading); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.25rem; }
+  #log {
+    font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; color: var(--text); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.65rem; max-height: 14rem; overflow: auto; white-space: pre; margin: 0;
+  }
+  .help { font-size: 0.85rem; line-height: 1.55; }
+  .help li { margin-bottom: 0.35rem; }
+  footer { color: var(--muted); font-size: 0.78rem; text-align: center; margin-top: 1.25rem; }
+  footer a { color: var(--muted); }
 </style>
 </head>
 <body>
-<main>
-  <h1>QY700 Mute Solo Controller</h1>
-  <p class="sub">Mute, unmute and solo Yamaha QY700 tracks over MIDI. Uses the XG Receive Channel parameter, with optional hung note protection.</p>
+<div id="brand-bar"></div>
+<header>
+  <div id="header-top">
+    <div id="header-brand">
+      <a href="https://qyexplorer.doffu.net/" target="_blank" rel="noopener"><img src="https://qyexplorer.doffu.net/wp-content/uploads/2026/11/QY-Explorer-Banner.png" alt="QY Explorer" id="site-logo"></a>
+      <h1>QY700 Mute Solo Controller</h1>
+    </div>
+    <div id="header-actions">
+      <label class="toggle">Dark Mode <span class="toggle-switch"><input type="checkbox" id="dark"><span class="toggle-track"></span></span></label>
+      <a id="join-btn" href="https://www.patreon.com/doffu" target="_blank" rel="noopener">Support Future Projects</a>
+    </div>
+  </div>
+  <p class="sub">Mute, unmute and solo Yamaha QY700 tracks over MIDI, with hung note protection and scenes.</p>
+</header>
 
-  <section class="panel">
+<main>
+  <section>
     <div class="row">
       <button id="connect">Connect MIDI</button>
-      <label>MIDI Out <select id="out"><option value="">(not connected)</option></select></label>
-      <label>MIDI In <select id="in"><option value="">(none)</option></select></label>
-      <label title="The QY700's Utility mode Device Number, minus 1. 1 on the QY700 is 0 here.">Device <input id="dev" type="number" min="0" max="15" value="0"></label>
-      <button id="sync" disabled title="Read every part's Receive Channel from the QY700, so the buttons show its real state">Sync from QY700</button>
+      <label class="field grow"><span class="field-label">MIDI Out</span><select id="out"><option value="">(not connected)</option></select></label>
+      <label class="field grow"><span class="field-label">MIDI In</span><select id="in"><option value="">(none)</option></select></label>
+      <label class="field"><span class="field-label">Device <span class="info left" tabindex="0" data-tip="The QY700's Utility mode Device Number, minus 1. Device 1 on the QY700 is 0 here.">i</span></span><input id="dev" type="number" min="0" max="15" value="0"></label>
+      <button id="sync" disabled>Sync from QY700</button>
+      <span class="info left" tabindex="0" data-tip="Reads every part's Receive Channel from the QY700, so the buttons show its real state. Runs automatically when you choose a MIDI In.">i</span>
     </div>
-    <div class="row" style="margin-top:10px">
-      <label title="Sent just before a mute so notes that are already sounding don't hang">Hung note protection
-        <select id="clear">
-          <option value="120">All Sound Off (cut)</option>
-          <option value="123">All Notes Off (fade)</option>
-          <option value="off">Off</option>
-        </select>
-      </label>
-      <label>Spare channel <span class="info" tabindex="0" data-tip="Used by hung note protection for pattern tracks. Pattern tracks listen on channels 17 to 32, which a MIDI cable can't reach, so an All Sound Off can't be sent to them directly. When you mute a pattern track, its part is pointed at this channel for a moment, All Sound Off is sent here to silence any ringing notes, and then the part is switched off. Any part already listening on this channel is silenced too, so pick a channel your song doesn't use. In Pattern mode the default of 16 is safe.">i</span> <input id="spare" type="number" min="1" max="16" value="16"></label>
-      <label title="The QY700 resets every part's Receive Channel when you change style. With this on, the page checks the muted parts every second and mutes them again."><input id="keep" type="checkbox" checked> Keep mutes after style changes</label>
+    <div class="settings-box">
+      <div class="row">
+        <label class="field"><span class="field-label">Hung note protection <span class="info" tabindex="0" data-tip="Sent just before a mute so notes that are already sounding don't hang. All Sound Off cuts them instantly. All Notes Off lets them fade out naturally.">i</span></span>
+          <select id="clear">
+            <option value="120">All Sound Off (cut)</option>
+            <option value="123">All Notes Off (fade)</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Spare channel <span class="info" tabindex="0" data-tip="Used by hung note protection for pattern tracks. Pattern tracks listen on channels 17 to 32, which a MIDI cable can't reach, so an All Sound Off can't be sent to them directly. When you mute a pattern track, its part is pointed at this channel for a moment, All Sound Off is sent here to silence any ringing notes, and then the part is switched off. Any part already listening on this channel is silenced too, so pick a channel your song doesn't use. In Pattern mode the default of 16 is safe.">i</span></span><input id="spare" type="number" min="1" max="16" value="16"></label>
+        <label class="toggle"><span class="toggle-switch"><input type="checkbox" id="keep" checked><span class="toggle-track"></span></span>Keep mutes after style changes</label>
+        <span class="info" tabindex="0" data-tip="The QY700 resets every part's Receive Channel when you change style, which unmutes everything. With this on, the page checks the muted parts every second and mutes them again. Needs MIDI In.">i</span>
+      </div>
     </div>
     <div id="status" class="status">Click Connect MIDI to start. Works in Chrome, Edge and Opera.</div>
   </section>
 
   <p class="tip"><b>Solo:</b> click a track's Solo to hear only that track (any earlier solo is released). <b>Hold Shift</b> while clicking Solo to add tracks and keep the ones already soloed.</p>
 
-  <section class="panel">
+  <section>
     <div class="group-head">
-      <h2>Sequence tracks 1 to 16</h2>
+      <h2>Sequence Tracks 1 to 16</h2>
       <span>Song mode tracks</span>
     </div>
     <div class="grid" id="grid-seq"></div>
   </section>
 
-  <section class="panel">
+  <section>
     <div class="group-head">
-      <h2>Pattern tracks 1 to 16</h2>
+      <h2>Pattern Tracks 1 to 16</h2>
       <span>Pattern mode, and the pattern tracks inside Song mode</span>
     </div>
     <div class="grid" id="grid-pat"></div>
   </section>
 
-  <section class="panel">
+  <section>
     <div class="actions">
-      <button id="muteAll">Mute all</button>
-      <button id="unmuteAll">Unmute all</button>
-      <button id="clearSolo">Clear solo</button>
-      <button id="resend" title="Send every mute again, for example after a style change">Resend mutes</button>
+      <button id="muteAll" class="btn-warning">Mute All</button>
+      <button id="unmuteAll">Unmute All</button>
+      <button id="clearSolo">Clear Solo</button>
+      <button id="resend">Resend Mutes</button>
+      <span class="info" tabindex="0" data-tip="Resend Mutes sends every mute again, for example after a style change.">i</span>
     </div>
     <p class="note">Click a track to mute or unmute it. Click <b>Solo</b> to hear only that track, and click it again to release. Hold <b>Shift</b> while clicking Solo (or the track) to solo several tracks at once; a normal click on another Solo releases the earlier ones.</p>
   </section>
 
-  <section class="panel">
+  <section>
+    <div class="group-head">
+      <h2>Scenes</h2>
+      <div class="actions">
+        <button id="storeScene">Store</button>
+        <button id="clearScene">Clear</button>
+        <span class="info left" tabindex="0" data-tip="Store: then click a scene to save the current mutes and solos into it. Clear: then click a scene to empty it. Esc cancels.">i</span>
+      </div>
+    </div>
+    <div class="scenes" id="scenes"></div>
+    <p class="note">Click an empty scene to save the current mutes and solos into it, and click a saved scene to load it. To overwrite a saved scene, press <b>Store</b> and then click the scene. Press <b>Clear</b> and then click a scene to empty it. Esc cancels. Scenes are kept in this browser.</p>
+  </section>
+
+  <section>
     <details>
-      <summary>Track routing (Out Channel "TO TG")</summary>
+      <summary>Track Routing (Out Channel "TO TG")</summary>
       <p class="note" style="margin-top:0">Each QY700 track plays through the tone generator part set on the song's Output Channels page (TO TG). These defaults match a new song. If you changed TO TG, set the same part here. Tracks that share a part are muted together.</p>
       <div class="routing" id="routing"></div>
-      <p><button id="resetRouting">Reset to defaults</button></p>
+      <p><button id="resetRouting">Reset to Defaults</button></p>
     </details>
   </section>
 
-  <section class="panel">
+  <section>
     <details>
-      <summary>MIDI log</summary>
+      <summary>MIDI Log</summary>
       <pre id="log"></pre>
-      <p><button id="clearLog">Clear log</button></p>
+      <p><button id="clearLog">Clear Log</button></p>
     </details>
   </section>
 
-  <section class="panel help">
+  <section class="help">
     <details>
-      <summary>How it works</summary>
+      <summary>How It Works</summary>
       <ul>
         <li>The QY700 has no MIDI message for its MUTE and SOLO keys. Instead, this page switches a track's tone generator part off with the XG Receive Channel parameter: <code>F0 43 10 4C 08 pp 04 7F F7</code>. Unmuting sets it back to its original channel: <code>F0 43 10 4C 08 pp 04 cc F7</code>.</li>
         <li>Muting while a note is sounding can leave it hanging, because the part stops receiving the note off. Hung note protection sends All Sound Off (or All Notes Off) to the part just before muting it. Sequence tracks get it on their own channel. Pattern tracks are briefly pointed at the spare channel to receive it.</li>
-        <li>The QY700 resets the parts when you change style, which unmutes everything. Section changes within a style keep the mutes. Leave "Keep mutes after style changes" on, or press Resend mutes.</li>
+        <li>The QY700 resets the parts when you change style, which unmutes everything. Section changes within a style keep the mutes. Leave "Keep mutes after style changes" on, or press Resend Mutes.</li>
         <li>Connect MIDI In too, so Sync and Keep mutes can read the QY700's settings. Without it, the page assumes the default channels.</li>
         <li>Windows lets only one program use a MIDI port at a time. Close other MIDI software if the port won't open.</li>
       </ul>
@@ -409,6 +494,70 @@
       el.querySelector(".part").textContent = "Part " + (p + 1);
       el.querySelector(".state").textContent = muted ? (solo.size && !userMute.has(p) ? "SOLO MUTE" : "MUTED") : "ON";
     }
+    renderScenes();
+  }
+
+  let scenes = store.get("scenes", null);
+  if (!Array.isArray(scenes) || scenes.length !== 16) scenes = Array(16).fill(null);
+  let sceneMode = null;
+  let activeScene = -1;
+  const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+  const sceneMatches = (sc) => sc && sameSet(new Set(sc.mute), userMute) && sameSet(new Set(sc.solo), solo);
+  const sceneSummary = (sc) => {
+    if (!sc) return "Empty";
+    const parts = [];
+    if (sc.mute.length) parts.push(sc.mute.length + " muted");
+    if (sc.solo.length) parts.push(sc.solo.length + " solo");
+    return parts.length ? parts.join(", ") : "All on";
+  };
+  function setSceneMode(mode) {
+    sceneMode = sceneMode === mode ? null : mode;
+    $("storeScene").classList.toggle("armed-store", sceneMode === "store");
+    $("clearScene").classList.toggle("armed-clear", sceneMode === "clear");
+    $("scenes").className = "scenes" + (sceneMode ? " " + sceneMode : "");
+    if (sceneMode === "store") status("Click a scene to save the current mutes and solos into it.", "warn");
+    else if (sceneMode === "clear") status("Click a scene to empty it.", "warn");
+  }
+  function clickScene(i) {
+    const sc = scenes[i];
+    if (sceneMode === "clear") {
+      scenes[i] = null;
+      if (activeScene === i) activeScene = -1;
+      status(`Scene ${i + 1} cleared.`);
+    } else if (sceneMode === "store" || !sc) {
+      scenes[i] = { mute: [...userMute].sort((a, b) => a - b), solo: [...solo].sort((a, b) => a - b) };
+      activeScene = i;
+      status(`Saved to scene ${i + 1}.`);
+    } else {
+      userMute.clear(); sc.mute.forEach((p) => userMute.add(p));
+      solo.clear(); sc.solo.forEach((p) => solo.add(p));
+      activeScene = i;
+      apply();
+      if (out) status(`Loaded scene ${i + 1}.`);
+    }
+    if (sceneMode) setSceneMode(sceneMode);
+    store.set("scenes", scenes);
+    render();
+  }
+  function renderScenes() {
+    const box = $("scenes");
+    if (!box.children.length) {
+      for (let i = 0; i < 16; i++) {
+        const b = document.createElement("button");
+        b.className = "scene";
+        b.innerHTML = `<span class="snum">${i + 1}</span><span class="ssum"></span>`;
+        b.onclick = () => clickScene(i);
+        box.appendChild(b);
+      }
+    }
+    if (activeScene >= 0 && !sceneMatches(scenes[activeScene])) activeScene = -1;
+    [...box.children].forEach((b, i) => {
+      const sc = scenes[i];
+      b.classList.toggle("saved", !!sc);
+      b.classList.toggle("active", i === activeScene);
+      b.querySelector(".ssum").textContent = sceneSummary(sc);
+      b.title = sc ? "Click to load. Store then click to overwrite." : "Click to save the current mutes and solos here";
+    });
   }
   function build() {
     for (const t of TRACKS) {
@@ -443,6 +592,9 @@
   window.addEventListener("keydown", setShift);
   window.addEventListener("keyup", setShift);
   window.addEventListener("blur", () => document.body.classList.remove("shift"));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && sceneMode) { setSceneMode(sceneMode); status("Cancelled."); } });
+  $("storeScene").onclick = () => setSceneMode("store");
+  $("clearScene").onclick = () => setSceneMode("clear");
 
   $("connect").onclick = connect;
   $("out").onchange = pickPorts;
@@ -464,6 +616,12 @@
     el.value = store.get(id, el.value);
     el.onchange = () => store.set(id, el.value);
   }
+  $("dark").checked = document.documentElement.dataset.theme === "dark";
+  $("dark").onchange = () => {
+    if ($("dark").checked) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    store.set("dark", $("dark").checked);
+  };
   $("keep").checked = store.get("keep", true);
   $("keep").onchange = () => store.set("keep", $("keep").checked);
 
