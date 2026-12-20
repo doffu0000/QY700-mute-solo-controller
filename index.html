@@ -211,7 +211,7 @@
           </select>
         </label>
         <label class="field"><span class="field-label">Spare channel <span class="info" tabindex="0" data-tip="Used by hung note protection for pattern tracks. Pattern tracks listen on channels 17 to 32, which a MIDI cable can't reach, so an All Sound Off can't be sent to them directly. When you mute a pattern track, its part is pointed at this channel for a moment, All Sound Off is sent here to silence any ringing notes, and then the part is switched off. Any part already listening on this channel is silenced too, so pick a channel your song doesn't use. In Pattern mode the default of 16 is safe.">i</span></span><input id="spare" type="number" min="1" max="16" value="16"></label>
-        <label class="toggle"><span class="toggle-switch"><input type="checkbox" id="keep" checked><span class="toggle-track"></span></span>Keep mutes after style changes</label>
+        <label class="toggle"><span class="toggle-switch"><input type="checkbox" id="keep"><span class="toggle-track"></span></span>Keep mutes after style changes</label>
         <span class="info" tabindex="0" data-tip="The QY700 resets every part's Receive Channel when you change style, which unmutes everything. With this on, the page checks the muted parts every second and mutes them again. Needs MIDI In.">i</span>
       </div>
     </div>
@@ -273,7 +273,11 @@
     <details>
       <summary>MIDI Log</summary>
       <pre id="log"></pre>
-      <p><button id="clearLog">Clear Log</button></p>
+      <div class="row" style="margin-top:0.75rem; align-items:center">
+        <button id="clearLog">Clear Log</button>
+        <label class="toggle"><span class="toggle-switch"><input type="checkbox" id="showChecks"><span class="toggle-track"></span></span>Show background checks</label>
+        <span class="info" tabindex="0" data-tip="Keep mutes after style changes asks the QY700 once a second whether each muted part is still off (F0 43 30 ... requests and their replies). Those checks only read values and send no mutes, so they're hidden from the log unless this is on. If a style change has reset a part, the mute that's sent again always shows.">i</span>
+      </div>
     </details>
   </section>
 
@@ -283,7 +287,7 @@
       <ul>
         <li>The QY700 has no MIDI message for its MUTE and SOLO keys. Instead, this page switches a track's tone generator part off with the XG Receive Channel parameter: <code>F0 43 10 4C 08 pp 04 7F F7</code>. Unmuting sets it back to its original channel: <code>F0 43 10 4C 08 pp 04 cc F7</code>.</li>
         <li>Muting while a note is sounding can leave it hanging, because the part stops receiving the note off. Hung note protection sends All Sound Off (or All Notes Off) to the part just before muting it. Sequence tracks get it on their own channel. Pattern tracks are briefly pointed at the spare channel to receive it.</li>
-        <li>The QY700 resets the parts when you change style, which unmutes everything. Section changes within a style keep the mutes. Leave "Keep mutes after style changes" on, or press Resend Mutes.</li>
+        <li>The QY700 resets the parts when you change style, which unmutes everything. Section changes within a style keep the mutes. Turn on "Keep mutes after style changes", or press Resend Mutes after changing style.</li>
         <li>Connect MIDI In too, so Sync and Keep mutes can read the QY700's settings. Without it, the page assumes the default channels.</li>
         <li>Windows lets only one program use a MIDI port at a time. Close other MIDI software if the port won't open.</li>
       </ul>
@@ -328,14 +332,19 @@
   const sendQueue = [];
   let sending = false;
   function send(...msgs) {
-    for (const m of msgs) sendQueue.push(m);
+    for (const m of msgs) sendQueue.push({ m, quiet: false });
     if (!sending) pump();
   }
+  function sendQuiet(m) {
+    sendQueue.push({ m, quiet: true });
+    if (!sending) pump();
+  }
+  const showChecks = () => $("showChecks").checked;
   function pump() {
     if (!out || !sendQueue.length) { sending = false; return; }
     sending = true;
-    const m = sendQueue.shift();
-    try { out.send(m); log("OUT", m); } catch (e) { status("Send failed: " + e.message, "err"); }
+    const { m, quiet } = sendQueue.shift();
+    try { out.send(m); if (!quiet || showChecks()) log("OUT", m); } catch (e) { status("Send failed: " + e.message, "err"); }
     setTimeout(pump, 8);
   }
   const rcvMsg = (part, val) => [0xF0, 0x43, 0x10 | dev(), 0x4C, 0x08, part, 0x04, val, 0xF7];
@@ -363,18 +372,19 @@
     const d = Array.from(e.data);
     if (d[0] === 0xF8 || d[0] === 0xFE) return;
     if (d[0] === 0xF0 && d[1] === 0x43 && (d[2] & 0xF0) === 0x10 && d[3] === 0x4C && d[4] === 0x08 && d[6] === 0x04 && d.length >= 9) {
-      log("IN ", d);
       const part = d[5], val = d[7];
+      const mine = waiters.filter((w) => w.part === part);
+      if (!mine.length || !mine.every((w) => w.quiet) || showChecks()) log("IN ", d);
       for (let i = waiters.length - 1; i >= 0; i--) {
         if (waiters[i].part === part) { waiters[i].resolve(val); waiters.splice(i, 1); }
       }
     }
   }
-  function request(part, ms = 400) {
+  function request(part, ms = 400, quiet = false) {
     return new Promise((resolve) => {
-      const w = { part, resolve };
+      const w = { part, resolve, quiet };
       waiters.push(w);
-      send(rcvReq(part));
+      if (quiet) sendQuiet(rcvReq(part)); else send(rcvReq(part));
       setTimeout(() => {
         const i = waiters.indexOf(w);
         if (i >= 0) { waiters.splice(i, 1); resolve(null); }
@@ -472,7 +482,7 @@
     polling = true;
     let fixed = 0;
     for (const p of [...applied]) {
-      const v = await request(p, 300);
+      const v = await request(p, 300, true);
       if (v !== null && v !== 0x7F && wantMuted(p)) {
         orig[p] = v;
         send(...muteMsgs(p));
@@ -622,7 +632,9 @@
     else delete document.documentElement.dataset.theme;
     store.set("dark", $("dark").checked);
   };
-  $("keep").checked = store.get("keep", true);
+  $("showChecks").checked = store.get("showChecks", false);
+  $("showChecks").onchange = () => store.set("showChecks", $("showChecks").checked);
+  $("keep").checked = store.get("keep", false);
   $("keep").onchange = () => store.set("keep", $("keep").checked);
 
   build();
